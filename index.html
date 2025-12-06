@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>我的云端网页</title>
+    <style>
+        /* 界面样式：保持简洁 */
+        body { margin: 0; padding: 0; display: flex; flex-direction: column; height: 100vh; background: #f0f2f5; font-family: -apple-system, sans-serif; }
+        
+        /* 顶部工具栏 */
+        .toolbar { padding: 12px; background: #222; color: white; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+        .brand { font-weight: bold; color: #00d2ff; font-size: 16px; }
+        
+        /* 按钮组 */
+        button { border: none; padding: 8px 12px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-left: 8px; transition: 0.2s; font-size: 13px; }
+        .btn-run { background: #28a745; color: white; }
+        .btn-save { background: #ffc107; color: #333; }
+        .btn-loading { opacity: 0.6; cursor: wait; }
+
+        /* 主体区域 */
+        .container { flex: 1; display: flex; flex-direction: column; position: relative; }
+        
+        /* 编辑器 */
+        textarea { flex: 1; padding: 15px; background: #2d3436; color: #dfe6e9; border: none; resize: none; font-family: 'Consolas', monospace; font-size: 14px; outline: none; }
+        
+        /* 预览区 */
+        iframe { flex: 1; border: none; background: white; border-top: 5px solid #ccc; display: none; }
+        
+        /* 状态条 */
+        #status { font-size: 12px; color: #aaa; margin-left: 10px; display: inline-block; max-width: 150px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+        
+        /* 切换按钮 (悬浮) */
+        .fab { position: fixed; bottom: 80px; right: 20px; width: 45px; height: 45px; background: rgba(0,0,0,0.8); color: white; border-radius: 50%; display: flex; justify-content: center; align-items: center; cursor: pointer; z-index: 100; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+    </style>
+</head>
+<body>
+
+<div class="toolbar">
+    <div>
+        <span class="brand">WebPantry</span>
+        <span id="status">准备就绪</span>
+    </div>
+    <div>
+        <button class="btn-save" id="saveBtn" onclick="saveToCloud()">☁️ 生成短链</button>
+    </div>
+</div>
+
+<div class="container">
+    <textarea id="code" placeholder="正在连接云端..."><h1>⏳ 连接中...</h1></textarea>
+    <iframe id="preview"></iframe>
+</div>
+
+<div class="fab" onclick="toggleView()" id="fabIcon">▶</div>
+
+<script>
+    // ==========================================
+    // 👇👇👇 只需要填这一行！！！ 👇👇👇
+    const PANTRY_ID = '238b2eb7-98de-410b-bb51-a9c3ae0f24eb'; 
+    // 例如: 1056423-34b2-2342-8742-234234234
+    // ==========================================
+
+    const codeInput = document.getElementById('code');
+    const iframe = document.getElementById('preview');
+    const statusEl = document.getElementById('status');
+    const saveBtn = document.getElementById('saveBtn');
+    const fabIcon = document.getElementById('fabIcon');
+
+    let isPreview = false;
+
+    // 1. 初始化：检查网址里有没有 "key"
+    window.onload = function() {
+        const urlParams = new URLSearchParams(window.location.search);
+        const fileKey = urlParams.get('key');
+
+        if (fileKey) {
+            loadFromCloud(fileKey);
+        } else {
+            // 如果没有key，说明是新建模式
+            codeInput.value = "<h1>👋 欢迎！</h1><p>在这里写代码，字数无限！</p><p>写完点右上角，生成一个极短的链接。</p>";
+            statusEl.innerText = "新建模式";
+        }
+    };
+
+    // 2. 切换视图
+    function toggleView() {
+        isPreview = !isPreview;
+        if (isPreview) {
+            run();
+            codeInput.style.display = 'none';
+            iframe.style.display = 'block';
+            fabIcon.innerText = "✒️";
+        } else {
+            codeInput.style.display = 'block';
+            iframe.style.display = 'none';
+            fabIcon.innerText = "▶";
+        }
+    }
+
+    function run() {
+        const doc = iframe.contentDocument || iframe.contentWindow.document;
+        doc.open(); doc.write(codeInput.value); doc.close();
+    }
+
+    // 3. 保存到 Pantry (核心功能)
+    function saveToCloud() {
+        const content = codeInput.value;
+        if (!PANTRY_ID || PANTRY_ID.includes('粘贴')) {
+            alert("❌ 请先在代码里填入你的 Pantry ID！");
+            return;
+        }
+
+        // 生成一个随机的文件名 (取件码)
+        const randomKey = 'page_' + Math.floor(Date.now() / 1000).toString(36); 
+
+        saveBtn.innerText = "⏳...";
+        saveBtn.disabled = true;
+        statusEl.innerText = "正在上传...";
+
+        // Pantry 的 API 地址 (篮子/取件码)
+        const url = `https://getpantry.cloud/apiv1/pantry/${PANTRY_ID}/basket/${randomKey}`;
+
+        // 发送请求
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ html: content })
+        })
+        .then(res => {
+            if (res.ok) return res.text();
+            throw new Error("网络错误或ID错误");
+        })
+        .then(() => {
+            // 构造短链接
+            const shortUrl = window.location.origin + window.location.pathname + "?key=" + randomKey;
+            
+            // 复制到剪贴板
+            navigator.clipboard.writeText(shortUrl).then(() => {
+                alert("✅ 成功！链接已复制。\n\n" + shortUrl + "\n\n去微信粘贴吧，这个链接绝对发得出去！");
+            });
+            
+            // 修改地址栏，方便用户刷新
+            window.history.pushState({}, '', shortUrl);
+            statusEl.innerText = "已保存: " + randomKey;
+        })
+        .catch(err => {
+            console.error(err);
+            alert("❌ 保存失败！\n可能原因：\n1. ID 没填对\n2. 网络连不上国外服务器(建议开个加速器试试)");
+            statusEl.innerText = "上传失败";
+        })
+        .finally(() => {
+            saveBtn.innerText = "☁️ 生成短链";
+            saveBtn.disabled = false;
+        });
+    }
+
+    // 4. 从 Pantry 读取 (朋友打开时)
+    function loadFromCloud(key) {
+        statusEl.innerText = "正在读取云端数据...";
+        const url = `https://getpantry.cloud/apiv1/pantry/${PANTRY_ID}/basket/${key}`;
+
+        fetch(url)
+        .then(res => res.json())
+        .then(data => {
+            if(data.html) {
+                codeInput.value = data.html;
+                statusEl.innerText = "✅ 读取成功";
+                // 自动进入预览模式
+                toggleView(); 
+            } else {
+                statusEl.innerText = "⚠️ 数据为空";
+            }
+        })
+        .catch(() => {
+            codeInput.value = "<h1>❌ 读取失败</h1><p>可能是链接过期了，或者网络连不上。</p>";
+            statusEl.innerText = "读取失败";
+        });
+    }
+</script>
+</body>
+</html>
